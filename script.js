@@ -12,7 +12,7 @@
 // this request through your own backend so the key never
 // reaches the browser.
 const API_URL = "https://ai-tool-backend-dr0k.onrender.com";
-
+const REQUEST_TIMEOUT_MS = 30000;
 // ------------------------------------------------------------
 // DOM REFERENCES
 // ------------------------------------------------------------
@@ -249,59 +249,57 @@ function revealBlocks(blocks) {
 // CORE: Call the Groq API and return the raw explanation text
 // ------------------------------------------------------------
 async function fetchExplanation(prompt) {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
-  let response;
-  try {
-    response = await fetch(API_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        model: MODEL,
-        messages: [{ role: "user", content: prompt }],
-        temperature: 0.3,
-        max_tokens: 1800
-      }),
-      signal: controller.signal
-    });
-  } catch (error) {
-    if (error.name === "AbortError") {
-      throw new Error("The request timed out. Please try again.");
+    try {
+        const response = await fetch(API_URL, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                prompt: prompt
+            }),
+            signal: controller.signal
+        });
+
+        clearTimeout(timeoutId);
+
+        if (!response.ok) {
+            if (response.status === 404) {
+                throw new Error("API endpoint not found.");
+            }
+
+            if (response.status === 429) {
+                throw new Error("Rate limit reached. Please try again later.");
+            }
+
+            if (response.status >= 500) {
+                throw new Error("Server error. Please try again.");
+            }
+
+            throw new Error(`Request failed (${response.status}).`);
+        }
+
+        const data = await response.json();
+
+        if (!data.response) {
+            throw new Error("No explanation returned.");
+        }
+
+        return data.response;
+
+    } catch (error) {
+
+        clearTimeout(timeoutId);
+
+        if (error.name === "AbortError") {
+            throw new Error("Request timed out.");
+        }
+
+        throw error;
     }
-    throw new Error("No internet connection. Please check your network and try again.");
-  } finally {
-    clearTimeout(timeoutId);
-  }
-
-  if (!response.ok) {
-    if (response.status === 401) {
-      throw new Error("Invalid API key. Please check your Groq API key and try again.");
-    }
-    if (response.status === 429) {
-      throw new Error("Rate limit reached. Please wait a moment and try again.");
-    }
-    if (response.status >= 500) {
-      throw new Error("The AI server is having issues right now. Please try again shortly.");
-    }
-    throw new Error(`Something went wrong (error ${response.status}). Please try again.`);
-  }
-
-  let data;
-  try {
-    data = await response.json();
-  } catch (error) {
-    throw new Error("Received an unreadable response from the server. Please try again.");
-  }
-
-  const explanation = data?.choices?.[0]?.message?.content?.trim();
-  if (!explanation) {
-    throw new Error("The AI didn't return an explanation. Please try again.");
-  }
-
-  return explanation;
 }
 
 // ------------------------------------------------------------
